@@ -10,6 +10,7 @@ class Rating(models.Model):
     )
     movie_id = models.PositiveIntegerField()
     title = models.CharField(max_length=255, blank=True)
+    genres = models.JSONField(default=list, blank=True)
     poster_url = models.URLField(blank=True, null=True)
     score = models.PositiveSmallIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)

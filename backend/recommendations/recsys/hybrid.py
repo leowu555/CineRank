@@ -1,17 +1,10 @@
-"""Reciprocal rank fusion of item–item CF and content lists.
-
-RRF(d) = sum_s 1 / (k + rank_s(d))
-k = 60 (Cormack, Clarke, Buettcher).
-Each system contributes its top `candidate_limit` ranks (default 50), 1-based.
-Items only in one list get that system's term only.
-Tie-break: RRF score descending, then item_id ascending.
-"""
+"""Fuse ranks because collaborative and content scores use different scales."""
 
 from __future__ import annotations
 
 from recommendations.recsys.types import DEFAULT_LIMIT, Recommendation
 
-RRF_K = 60
+RRF_K = 60  # Cormack, Clarke, and Büttcher (2009)
 CANDIDATE_LIMIT = 50
 
 
@@ -38,16 +31,17 @@ def fuse_recommendations(
         k=rrf_k,
         limit=limit,
     )
-    reasons = {}
-    for row in cf_items:
-        reasons.setdefault(row.item_id, []).append('item-item')
+    reasons = {row.item_id: row.reason for row in cf_items}
     for row in content_items:
-        reasons.setdefault(row.item_id, []).append('content')
+        if row.item_id in reasons:
+            reasons[row.item_id] = 'Matches both rating patterns and titles or genres you like'
+        else:
+            reasons[row.item_id] = row.reason
     return [
         Recommendation(
             item_id=item_id,
             score=score,
-            reason='RRF of ' + ' + '.join(reasons.get(item_id, [])),
+            reason=reasons[item_id],
         )
         for item_id, score in fused
     ]

@@ -13,6 +13,7 @@ class RatingEvent:
     timestamp: float | None = None
     title: str = ''
     poster_url: str | None = None
+    genres: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

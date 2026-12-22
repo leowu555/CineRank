@@ -100,6 +100,7 @@ function MovieDetailsPage() {
         body: JSON.stringify({
           movie_id: movieDetails.id,
           title: movieDetails.title,
+          genres: movieDetails.genres,
           poster_url: movieDetails.poster_url,
           score,
         }),

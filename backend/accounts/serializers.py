@@ -31,12 +31,17 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class RatingSerializer(serializers.ModelSerializer):
+    genres = serializers.ListField(
+        child=serializers.CharField(max_length=80), max_length=30, required=False,
+    )
+
     class Meta:
         model = Rating
         fields = [
             'id',
             'movie_id',
             'title',
+            'genres',
             'poster_url',
             'score',
             'created_at',

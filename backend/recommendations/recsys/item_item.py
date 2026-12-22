@@ -1,18 +1,4 @@
-"""Sparse item–item cosine CF.
-
-Fit builds a CSR item–user matrix from observed ratings only. For each item it
-keeps the top-k cosine neighbors (one dense similarity row at a time — never a
-full item×item matrix).
-
-Scoring for user u:
-    score(j) = sum_{i in I_u^+}  sim(i, j) * r(u, i)
-where I_u^+ is items u rated >= POSITIVE_RATING_THRESHOLD (default 4),
-sim(i, j) is cosine of item rating vectors, unobserved pairs omitted from CSR
-(they contribute 0 to the dot product without filling a dense catalog).
-
-Neighbor list is a fit artifact; recommend() only aggregates. The Django view
-currently re-fits per request (no persisted artifacts).
-"""
+"""Rank unseen movies by the sum of cosine similarities weighted by positive ratings."""
 
 from __future__ import annotations
 
@@ -70,6 +56,7 @@ class ItemItemModel:
             self.neighbors = {item_id: [] for item_id in item_ids}
             return self
 
+        # Compute one row at a time to avoid storing the full similarity matrix.
         for i, item_id in enumerate(item_ids):
             sims = cosine_similarity(item_user[i], item_user, dense_output=True).ravel()
             sims[i] = -1.0
@@ -115,7 +102,7 @@ class ItemItemModel:
                 Recommendation(
                     item_id=item_id,
                     score=float(weight),
-                    reason='Because you liked similar titles',
+                    reason='People who rated your favorites also rated this',
                     title=title,
                     poster_url=poster,
                 )

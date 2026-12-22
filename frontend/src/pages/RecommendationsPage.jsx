@@ -5,6 +5,13 @@ import { useAuth } from '../context/AuthContext'
 import { usePageTitle } from '../hooks/usePageTitle'
 import './moviePages.css'
 
+const methodLabels = {
+  hybrid_rrf: 'Hybrid · Ratings and movie details',
+  item_item: 'Similar rating patterns',
+  content: 'Similar titles and genres',
+  fallback_popular: 'Popular with other viewers',
+}
+
 function RecommendationsPage() {
   const { token, isAuthenticated, loading: authLoading } = useAuth()
   const navigate = useNavigate()
@@ -44,11 +51,11 @@ function RecommendationsPage() {
       <section className="page-intro">
         <h1 className="page-title">Recommended for you</h1>
         <p className="page-intro-text">
-          Unseen titles from other people&apos;s ratings. If overlap is too thin,
-          the list falls back to titles with the most ratings.
+          We look for rating patterns and titles or genres that match movies you
+          rated 4 or 5 stars. If neither gives us a match, we show popular movies.
         </p>
-        {method && (
-          <p className="method-badge">Method: {method.replaceAll('_', ' ')}</p>
+        {methodLabels[method] && (
+          <p className="method-badge">{methodLabels[method]}</p>
         )}
       </section>
 
@@ -67,7 +74,7 @@ function RecommendationsPage() {
                 type="button"
                 className="poster-card-hit"
                 onClick={() => navigate(`/movie/${movie.movie_id}`)}
-                aria-label={`View ${movie.title}`}
+                aria-label={`View ${movie.title || `Movie #${movie.movie_id}`}`}
               >
                 <div className="poster-card-media">
                   {movie.poster_url ? (
@@ -76,7 +83,7 @@ function RecommendationsPage() {
                     <div className="poster-card-empty">No poster</div>
                   )}
                   <div className="poster-card-shade">
-                    <h2 className="poster-card-title">{movie.title}</h2>
+                    <h2 className="poster-card-title">{movie.title || `Movie #${movie.movie_id}`}</h2>
                     {movie.reason && <p className="poster-card-meta">{movie.reason}</p>}
                   </div>
                 </div>

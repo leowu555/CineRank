@@ -8,13 +8,16 @@ from recommendations.recsys.types import RatingEvent
 
 
 def _rating_events():
-    rows = Rating.objects.values('user_id', 'movie_id', 'title', 'poster_url', 'score')
+    rows = Rating.objects.order_by('updated_at', 'pk').values(
+        'user_id', 'movie_id', 'title', 'genres', 'poster_url', 'score',
+    )
     return [
         RatingEvent(
             user_id=row['user_id'],
             item_id=row['movie_id'],
             score=row['score'],
             title=row['title'] or '',
+            genres=tuple(row['genres']),
             poster_url=row['poster_url'],
         )
         for row in rows

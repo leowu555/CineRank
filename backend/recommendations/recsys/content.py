@@ -1,12 +1,4 @@
-"""TF-IDF content ranking over MovieLens title + genres.
-
-Document is: title, then genres with '|' replaced by space. Lowercased English
-stop words via scikit-learn TfidfVectorizer. Items with empty text are skipped.
-Missing metadata => item ineligible for content ranking.
-
-User profile: mean TF-IDF vector of items the user rated >= positive_threshold
-that have content. Rank remaining catalog items by cosine(profile, item).
-"""
+"""Compare titles and genres to the mean TF-IDF vector of movies the user liked."""
 
 from __future__ import annotations
 
@@ -41,12 +33,16 @@ class ContentModel:
                 continue
             item_ids.append(item_id)
             docs.append(text)
-        if not docs:
+        vectorizer = TfidfVectorizer(lowercase=True, stop_words='english')
+        # Stop-word filtering can leave titles like "It" and "Up" empty.
+        analyze = vectorizer.build_analyzer()
+        if not any(analyze(doc) for doc in docs):
+            self.vectorizer = None
             self.item_ids = []
             self.matrix = None
             self.index = {}
             return self
-        self.vectorizer = TfidfVectorizer(lowercase=True, stop_words='english')
+        self.vectorizer = vectorizer
         self.matrix = self.vectorizer.fit_transform(docs)
         self.item_ids = item_ids
         self.index = {item_id: i for i, item_id in enumerate(item_ids)}
@@ -87,7 +83,7 @@ class ContentModel:
                 Recommendation(
                     item_id=item_id,
                     score=sim,
-                    reason='Similar title/genre text to movies you liked',
+                    reason='Shares a title keyword or genre with a movie you liked',
                 )
             )
             if len(results) >= limit:

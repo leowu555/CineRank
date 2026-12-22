@@ -39,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--include-hybrid',
         action='store_true',
-        help='Deferred: TF-IDF + RRF hybrid (not part of the interview demo)',
+        help='Also evaluate TF-IDF and hybrid RRF on the MovieLens catalog',
     )
     return parser
 

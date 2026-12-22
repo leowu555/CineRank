@@ -1,11 +1,3 @@
-"""Catalog popularity from observed ratings only.
-
-Ordering (deterministic):
-1. rating count descending
-2. mean score descending
-3. item_id ascending
-"""
-
 from collections import defaultdict
 
 from recommendations.recsys.meta import item_meta

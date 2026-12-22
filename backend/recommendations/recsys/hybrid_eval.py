@@ -1,8 +1,4 @@
-"""Offline TF-IDF + RRF helpers. Not used by the Django recommendations API.
-
-Stage 4 is deferred for the interview demo. Enable only via:
-`python -m recommendations.recsys.cli --include-hybrid`
-"""
+"""Evaluate TF-IDF and reciprocal rank fusion on MovieLens."""
 
 from __future__ import annotations
 
@@ -98,8 +94,8 @@ def evaluate_content_and_hybrid(
         },
         'offline_only': True,
         'note': (
-            'Content/hybrid use MovieLens movieId + title/genres. They are not served by the '
-            'Django app. links.csv maps movieId to tmdbId; unmapped rows are dropped.'
+            'Offline content/hybrid results use MovieLens IDs and metadata. The Django API '
+            'uses TMDB IDs and metadata from application ratings instead.'
         ),
     }
 

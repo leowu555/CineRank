@@ -30,6 +30,66 @@ class RecommendationAPITests(APITestCase):
         response = self.client.get('/api/recommendations/')
         self.assertEqual(response.status_code, 401)
 
+    def test_hybrid_fuses_genre_and_rating_matches_and_keeps_display_metadata(self):
+        self._auth(self.alice_token)
+        response = self.client.post(
+            '/api/ratings/',
+            {'movie_id': 1, 'title': 'Arrival', 'genres': ['Drama'], 'score': 4},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201)
+        _rate(self.alice, 2, 1, 'Arrival Again')
+        _rate(self.bob, 1, 5, 'Arrival')
+        _rate(self.bob, 20, 5, 'Heat')
+        poster = 'https://image.tmdb.org/t/p/w500/example.jpg'
+        Rating.objects.create(
+            user=self.bob, movie_id=30, title='Moonlight', score=5,
+            genres=['Drama'], poster_url=poster,
+        )
+        Rating.objects.create(
+            user=self.carol, movie_id=10, title='Parasite', score=5, genres=['Drama'],
+        )
+
+        # Movie 30 ranks second in both lists, so fusion puts it first.
+        response = self.client.get('/api/recommendations/')
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['method'], 'hybrid_rrf')
+        rows = body['results']
+        self.assertEqual([row['movie_id'] for row in rows], [30, 10, 20])
+        self.assertEqual([row['title'] for row in rows], ['Moonlight', 'Parasite', 'Heat'])
+        self.assertEqual(rows[0]['poster_url'], poster)
+        self.assertEqual(len({row['reason'] for row in rows}), 3)
+
+    def test_legacy_titles_can_match_without_shared_raters_or_genres(self):
+        _rate(self.alice, 1, 5, 'Ocean Waves')
+        _rate(self.bob, 2, 4, 'Ocean Blue')
+        _rate(self.bob, 3, 4, 'Sunset')
+        self._auth(self.alice_token)
+        body = self.client.get('/api/recommendations/').json()
+        self.assertEqual(body['method'], 'content')
+        self.assertEqual([row['movie_id'] for row in body['results']], [2])
+        self.assertEqual(body['results'][0]['title'], 'Ocean Blue')
+
+    def test_unusable_text_does_not_break_item_recommendations(self):
+        _rate(self.alice, 1, 5, 'It')
+        _rate(self.bob, 1, 4, 'It')
+        _rate(self.bob, 2, 5, 'Up')
+        Rating.objects.create(user=self.carol, movie_id=3, score=4)
+        self._auth(self.alice_token)
+        body = self.client.get('/api/recommendations/').json()
+        self.assertEqual(body['method'], 'item_item')
+        self.assertEqual([row['movie_id'] for row in body['results']], [2])
+
+    def test_low_ratings_do_not_seed_content_or_collaborative_matches(self):
+        _rate(self.alice, 1, 3, 'Ocean Waves')
+        _rate(self.bob, 1, 5, 'Ocean Waves')
+        _rate(self.bob, 2, 5, 'Ocean Blue')
+        self._auth(self.alice_token)
+        body = self.client.get('/api/recommendations/').json()
+        self.assertEqual(body['method'], 'fallback_popular')
+        self.assertEqual([row['movie_id'] for row in body['results']], [2])
+
     def test_empty_when_user_rated_entire_catalog(self):
         _rate(self.alice, 1, 5)
         self._auth(self.alice_token)
@@ -55,14 +115,12 @@ class RecommendationAPITests(APITestCase):
         self.assertTrue(all('predicted_score' not in row for row in body['results']))
 
     def test_popularity_fallback_is_count_then_mean_then_id(self):
-        # Orthogonal histories so user-user cosine is 0; popularity must kick in.
         _rate(self.alice, 1, 5)
         _rate(self.bob, 10, 5, 'Ten')
         _rate(self.carol, 10, 4, 'Ten')
         _rate(self.bob, 11, 5, 'Eleven')
         _rate(self.carol, 11, 5, 'Eleven')
         _rate(self.bob, 12, 5, 'Twelve')
-        # 11: count 2 mean 5; 10: count 2 mean 4.5; 12: count 1 mean 5
         self._auth(self.alice_token)
         body = self.client.get('/api/recommendations/').json()
         self.assertEqual(body['method'], 'fallback_popular')

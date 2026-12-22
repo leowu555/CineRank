@@ -20,10 +20,7 @@ def chronological_split(
     train_fraction: float = 0.8,
     validation_fraction: float = 0.1,
 ) -> ChronoSplit:
-    """Global time cutoffs on the rating stream (not per-user leave-one-out).
-
-    Sort key: timestamp, user_id, item_id. Fractions apply to rating counts.
-    """
+    """Split ratings chronologically across all users, not per user."""
     if not ratings:
         raise ValueError('Cannot split an empty rating list.')
     ordered = sorted(

@@ -55,6 +55,28 @@ class RatingAPITests(APITestCase):
         self.assertEqual(rating.user_id, self.alice.id)
         self.assertEqual(rating.movie_id, 27205)
 
+    def test_score_update_preserves_previous_movie_metadata(self):
+        self._auth(self.alice_token)
+        data = {'movie_id': 1, 'title': 'Arrival', 'genres': ['Drama', 'Science Fiction'], 'score': 4}
+        created = self.client.post('/api/ratings/', data, format='json')
+        self.assertEqual(created.status_code, 201)
+        updated = self.client.post('/api/ratings/', {'movie_id': 1, 'score': 5}, format='json')
+        self.assertEqual(updated.status_code, 201)
+        self.assertEqual(updated.json()['genres'], data['genres'])
+        self.assertEqual(updated.json()['title'], 'Arrival')
+        self.assertEqual(Rating.objects.get().score, 5)
+
+    def test_rejects_malformed_genres(self):
+        self._auth(self.alice_token)
+        for genres in ('Drama', [''], [None], ['x' * 81], ['Drama'] * 31):
+            with self.subTest(genres=genres):
+                response = self.client.post(
+                    '/api/ratings/', {'movie_id': 1, 'genres': genres, 'score': 5}, format='json',
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('genres', response.json())
+        self.assertFalse(Rating.objects.exists())
+
     def test_cannot_assign_another_user_via_body(self):
         self._auth(self.alice_token)
         response = self.client.post(

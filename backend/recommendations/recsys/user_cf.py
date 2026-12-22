@@ -1,8 +1,4 @@
-"""User–user cosine CF used only as an intermediate serving path.
-
-Unobserved cells are stored as 0 in a dense user–item matrix (limitation).
-Ranking score is similarity × neighbor rating, not a calibrated predicted rating.
-"""
+"""User-based cosine baseline with missing ratings stored as zeros."""
 
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
