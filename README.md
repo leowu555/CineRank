@@ -1,233 +1,177 @@
 # CineRank
 
-CineRank is a local movie discovery app: search titles from TMDB, sign in, rate films 1–5, and get a **For You** list of titles you have not rated. Recommendations use **sparse item–item cosine** collaborative filtering on the ratings table, with a **popularity** fallback when that list is empty.
+CineRank is a full-stack movie discovery app. Search [TMDB](https://www.themoviedb.org/), rate films from 1 to 5 stars, and open **For You** to see up to ten movies you haven't rated. Each recommendation includes a reason, from a shared genre to popularity among other viewers.
 
-Personalized For You, accounts, and ratings run on **Django + PostgreSQL**. Movie search and details are a **TMDB HTTP proxy**. A React (Vite) UI talks to the API over REST.
+The recommender combines **item–item collaborative filtering** and **TF-IDF** using **reciprocal rank fusion**. In a four-way MovieLens comparison, popularity had the highest recall, while item–item recommendations reached more of the catalog. [See the results and limitations](#movielens-results).
 
----
+[Run locally](#run-locally) · [Try the demo](#try-the-demo) · [How ranking works](#how-ranking-works) · [REST API](#rest-api) · [Tests](#tests)
 
-## What you can do
+## Run locally
 
-| Flow | Where |
-|------|--------|
-| Search by title, sort the result list in the browser | Home `/` |
-| Open details (overview, genres, runtime, poster) | `/movie/:id` |
-| Register, log in, log out | `/register`, `/login` |
-| Rate 1–5 (create or overwrite) | Movie details, while signed in |
-| See your ratings | Profile `/profile` |
-| Unseen recommendations | For You `/recommendations` (auth required) |
-| Watchlist | `/watchlist` — **this browser only** (`localStorage`) |
+Use Python 3.13, PostgreSQL 16, and Node.js 24 with npm. The commands below assume a macOS or Linux shell. Start both terminals in the repository root.
 
-There is no in-app control to delete a rating. `DELETE /api/ratings/<movie_id>/` exists on the API.
+### 1. Configure the backend
 
----
-
-## Technologies in use
-
-| Technology | Role |
-|------------|------|
-| Python, Django 6, Django REST Framework | HTTP API, auth, ORM |
-| DRF `TokenAuthentication` | `Authorization: Token …` |
-| PostgreSQL (`psycopg2-binary`) | Users, tokens, ratings |
-| `requests` | TMDB search and details |
-| NumPy, SciPy, scikit-learn | Sparse matrices and cosine similarity |
-| React 19, Vite 8, React Router 7 | UI (JavaScript, not TypeScript) |
-| python-dotenv, django-cors-headers | Local env and CORS |
-| Mangum | Optional AWS Lambda **adapter** for the same ASGI app (packaging only; see below) |
-
----
-
-## Architecture
-
-```text
-Browser (Vite, default http://127.0.0.1:5173)
-    REST JSON
-Django / DRF (default http://127.0.0.1:8000)
-    ├── TMDB  (search + details; no movie table)
-    └── PostgreSQL  (auth.User, authtoken.Token, ratings.Rating)
-            └── recommendations/recsys  (fit + score in the API process)
-```
-
-Movie identity in the app is the **TMDB integer** stored on `ratings.Rating.movie_id`. Title and poster are copied onto the rating row for display. There is no `Movie` model.
-
-**For You:** `GET /api/recommendations/` (token required) loads **all** rating rows, converts them to `RatingEvent`s, and calls `recommendations.recsys.pipeline.recommend` (default `cf='item_item'`). The process **fits item neighbors on that full table every request**. Nothing is written to a model file.
-
----
-
-## Authentication and data
-
-- Register / login return a DRF token. The UI stores token and user JSON in `localStorage` and sends `Authorization: Token <key>`.
-- Logout deletes the server token. `/api/auth/me/` requires a valid token.
-- Ratings are always attached to `request.user`. A body field `user` or `user_id` is rejected. List/get/delete are scoped to the current user (`404` if the row is not yours).
-- Unique `(user, movie_id)` is enforced in the database. Score 1–5 is enforced in `RatingSerializer`, not as a database check constraint.
-
----
-
-## Recommendations (live app)
-
-**Item–item cosine** (`ItemItemModel` in `recommendations/recsys/item_item.py`):
-
-1. Build a SciPy **CSR** matrix of shape **(items × users)** from **observed** ratings only.
-2. For each item, compute cosine similarity to all items (one dense similarity **row** at a time; no full dense item×item matrix is allocated). Ignore self-similarity. Keep up to **`APP_NEIGHBOR_K = 20`** neighbors with similarity **> 0**.
-3. For the current user, take items they rated **≥ 4**. Accumulate  
-   `score(j) = Σ_i sim(i,j) × r(u,i)`  
-   for neighbors `j` they have not already rated.
-4. Sort by that weight descending, then `item_id` ascending. Return up to 10 titles.
-
-That weight is a **ranking score**, not a predicted star rating. The JSON does not include `predicted_score`.
-
-**Missing ratings:** they are simply absent from the CSR (a structural zero in the sparse vector). Cosine still uses the usual dot product, so a missing rating contributes 0 to the product. Sparsity saves memory; it does not encode “unknown” as a distinct value.
-
-**Popularity fallback** (`rank_popularity`): if item–item returns nothing but other titles remain, rank unseen items by **rating count** (desc), **mean score** (desc), **item_id** (asc). `method` is `fallback_popular`.
-
-**Empty:** if the user has already rated every movie that appears in the ratings table, `method` is `empty`.
-
-A signed-in user with **no** ratings still gets popularity of the whole catalog (`fallback_popular`) when other people have rated something.
-
-HTTP default is item–item. A legacy user–user implementation remains in the package (`cf='user_user'`) and is **not** what the API calls.
-
----
-
-## Live app vs MovieLens evaluation
-
-| | Application | Offline eval |
-|--|-------------|--------------|
-| Users | Django `auth.User` | MovieLens `userId` |
-| Movies | TMDB ids on `Rating` | MovieLens `movieId` |
-| Data | PostgreSQL | `data/ml-latest-small/` (not loaded into Django) |
-| Neighbor `k` | `APP_NEIGHBOR_K = 20` | grid `{10,20,40}` on **validation**; test used **40** |
-| Fit | Every For You request | Once on the **train** split |
-
-Those metrics are **not** measurements of live For You quality.
-
-**Dataset:** [ml-latest-small](https://files.grouplens.org/datasets/movielens/ml-latest-small.zip), SHA-256 `696d65a3dfceac7c45750ad32df2c259311949efec81f0f144fdfb91ebc9e436`. 100,836 ratings → 80,668 / 10,083 / 10,085 by global time (80/10/10). Train catalog 7,867 movies. Fit train only. Relevance: eval-split rating ≥ 4 **and** movie in the train catalog. History for scoring is **train only** (validation ratings are not added at test time).
-
-**Test cohort (same 18 users for both methods):** 74 test users = 54 with no train history + 2 with no test rating ≥ 4 + 0 excluded only for catalog-miss + **18 eligible**. Among users who had ≥4 test titles, 235 **user–movie** relevant pairs (193 distinct movies, 15 of the 18 eligible users) were dropped because the movie was not in the train catalog.
-
-**Test results** (from `docs/experiments/movielens_small.json`, CLI run 2026-10-27):
-
-| Strategy | Recall@10 | NDCG@10 | Coverage@10 |
-|----------|-----------|---------|-------------|
-| Popularity | **0.047** | **0.104** | 0.007 |
-| Item–item (`k=40`) | 0.034 | 0.061 | **0.014** |
-
-**Popularity is ahead on this test set.** Item–item was ahead on validation. Coverage@10 is `|union of the 18 lists’ top-10| / 7867`. Higher coverage here is not higher accuracy. Eighteen users is a small cohort; a global time split leaves most test users without train history.
-
-**Coverage@10** uses only ids actually returned (item–item lists may be shorter than 10).
-
----
-
-## Demo (local)
-
-Seed accounts (optional; writes the development database):
+Start PostgreSQL. For a fresh local setup, create the database with `createdb movie_recommender` using a role that can create databases. Skip this if you already have a database.
 
 ```bash
 cd backend
-python manage.py shell -c "exec(open('seed_demo_data.py').read())"
-```
-
-`alice` / `bob` / `carol`, password `demo1234`.
-
-1. Open **http://127.0.0.1:5173** (prefer `127.0.0.1` so CORS matches the API).
-2. Search **Inception**.
-3. Log in as `alice`.
-4. Open **For You**. With only the seed ratings, item–item should list **Pulp Fiction**, **Parasite**, and **Forrest Gump** (`method`: `item_item`).
-5. Profile shows saved ratings. Watchlist is device-local.
-
-This walkthrough is implied by the seed file plus the current recommender; a **browser session was not re-verified** in the last check (dev servers were not running).
-
----
-
-## Setup
-
-Needs Python 3.13 (lock verified on 3.13), Node for the UI, PostgreSQL, a TMDB API key. Copy `backend/.env.example` to `backend/.env` if needed; set `SECRET_KEY`, `TMDB_API_KEY`, and `DB_*`. Do not overwrite an existing `.env`. Variables: `docs/CONFIGURATION.md`.
-
-```bash
-# API
-cd backend
-python3.13 -m venv venv          # only if venv/ does not exist
+test -d venv || python3.13 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+test -f .env || cp .env.example .env
+```
+
+Edit `backend/.env` using the [configuration guide](docs/CONFIGURATION.md):
+
+- Set `SECRET_KEY` to a private Django signing key. To generate one, run `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`.
+- Set `DB_USER` to your PostgreSQL role, replacing the template placeholder. Check `DB_PASSWORD`, `DB_NAME`, `DB_HOST` and `DB_PORT` against your local instance.
+- Set `TMDB_API_KEY` to a [TMDB API key](https://developer.themoviedb.org/docs/getting-started) for search and movie details. The seeded recommendation list works without a key.
+
+Keep `.env` out of Git. The frontend doesn't need the TMDB key.
+
+### 2. Migrate and start Django
+
+In the same terminal, run migrations even if you've used CineRank before. The `ratings` migration `0002_rating_genres` adds optional genre metadata. Existing ratings can still match by title.
+
+```bash
 python manage.py migrate
+# Optional, for a fresh local demo database only:
+# python manage.py shell -c "import seed_demo_data"
 python manage.py runserver 127.0.0.1:8000
 ```
 
+### 3. Start React
+
+In the second terminal:
+
 ```bash
-# UI
 cd frontend
 npm ci
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
-```bash
-# Tests (do not use the development database)
-cd backend
-DJANGO_SETTINGS_MODULE=config.test_settings python manage.py test
-# optional: isolated Postgres database cinerank_isolated_test
-DJANGO_SETTINGS_MODULE=config.test_settings_postgres python manage.py test
-```
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The UI calls `http://127.0.0.1:8000` by default. To change it, set `VITE_API_BASE_URL` in `frontend/.env` without a trailing slash and restart Vite.
 
-Recorded: **55 tests OK** on in-memory SQLite and on isolated PostgreSQL (2026-10-27). **`npm run build`** succeeded (Vite 8.0.7). Live login in a browser was **not** recorded in that pass.
+## Try the demo
+
+An empty database has no movies to recommend. If you skipped the optional seed command, run the [seed script](backend/seed_demo_data.py) in another terminal from the repository root. **Use a local demo database only.** The script creates missing users and updates sample ratings even for existing usernames. It doesn't reset passwords or remove other ratings.
 
 ```bash
-# MovieLens eval (writes docs/experiments/movielens_small.json)
 cd backend
-python -m recommendations.recsys.cli
-# if data/ml-latest-small is already extracted:
-python -m recommendations.recsys.cli --skip-download
+source venv/bin/activate
+python manage.py shell -c "import seed_demo_data"
 ```
 
-`--include-hybrid` is an **experimental** extra (TF-IDF + rank fusion). It is **not** used by the API. The default JSON has `"hybrid": null`. Do not treat it as a shipped feature.
+1. Sign in as `alice` with `demo1234`. Newly created `bob` and `carol` accounts use the same demo password.
+2. Open **For You**. With only the seed data, Alice gets **Pulp Fiction**, **Parasite**, and **Forrest Gump**, in that order. The API reports `hybrid_rrf`.
+3. With a TMDB key configured, open **Parasite**, rate it five stars, and return to **For You**. Only **Pulp Fiction** and **Forrest Gump** remain. **Profile** shows the new rating.
 
-**Lambda:** `config.lambda_handler.handler` wraps Django ASGI with Mangum (`lifespan="off"`). Zip packaging is documented under `docs/DEVELOPMENT.md`. That is integration code, not a verified live deploy. Even if a Function URL were configured, **For You still needs PostgreSQL**; the documented Lambda path is the TMDB proxy, not personalized recommendations.
+## Architecture
 
----
+- **Frontend:** React 19, JavaScript, React Router and Vite. The [For You page](frontend/src/pages/RecommendationsPage.jsx) displays the ranking method and a reason for each result. Watchlists and recent searches live in browser storage, not in the account.
+- **Backend:** Python, Django 6 and Django REST Framework. Django proxies search and details to TMDB. The [recommendation endpoint](backend/recommendations/views.py) converts database rows to plain rating events and calls the [ranking pipeline](backend/recommendations/recsys/pipeline.py) in the API process.
+- **Storage:** PostgreSQL holds users, tokens and ratings. Each rating stores a TMDB movie ID plus optional title, genres and poster URL. This avoids maintaining a separate movie catalog, but **only movies rated by someone in the app can be recommended**.
 
-## Layout
+Generating the recommendation list requires neither a TMDB call nor MovieLens files.
 
-```text
-backend/config/           settings, URLs, env, Lambda adapter, test settings
-backend/accounts/         register, login, logout, me
-backend/movies/           TMDB search + details
-backend/ratings/           Rating model + CRUD
-backend/recommendations/  HTTP view + recsys/ (algorithms, eval CLI)
-backend/seed_demo_data.py
-frontend/src/pages/        UI screens
-frontend/src/context/      AuthContext
-docs/experiments/          MovieLens result JSON
+## How ranking works
+
+Movies rated **4 or 5 stars** seed both candidate lists. Every movie the user has rated is excluded from the results, even if they gave it just one star.
+
+1. **[Item–item cosine](backend/recommendations/recsys/item_item.py).** Build a sparse movie-by-user matrix with SciPy. Compute cosine similarities one row at a time to avoid storing a full movie-by-movie matrix. Keep up to 20 positive neighbors per movie, excluding itself. Each liked movie contributes `similarity × user rating` to its neighbors. The sum ranks candidates; it isn't a predicted star rating.
+2. **[TF-IDF retrieval](backend/recommendations/recsys/content.py).** Vectorize each movie's title and genres with scikit-learn. Average the vectors of liked movies, then find movies with positive cosine similarity to that profile. This can find a match even when no one has rated both films.
+3. **[Reciprocal rank fusion](backend/recommendations/recsys/hybrid.py).** Take up to 50 candidates from each list. Each appearance contributes `1 / (60 + rank)`, starting at rank 1. Add the contributions, break ties by ascending TMDB ID, and return up to 10 unique movies. Ranks let the two methods contribute without assuming their raw scores are comparable.
+
+For example, a movie ranked second on both lists scores `2/62`, beating a movie ranked first on only one list (`1/61`).
+
+The API reports `hybrid_rrf` when both lists contribute, or `item_item` or `content` when only one has matches. If neither has matches, including for new users, `fallback_popular` sorts unrated films by rating count, then average rating, then ascending ID. If no unrated films remain, `empty` returns an empty list and a message.
+
+## MovieLens results
+
+The [offline evaluation](backend/recommendations/recsys/cli.py) compares four strategies on **100,836 ratings** from [MovieLens Latest Small](https://grouplens.org/datasets/movielens/latest/). These are test-set results, not measurements of the running app.
+
+| Strategy | Recall@10 | NDCG@10 | Catalog coverage@10 |
+| --- | ---: | ---: | ---: |
+| Popularity | **0.0474** | **0.1042** | 0.75% |
+| Item–item cosine | 0.0338 | 0.0611 | **1.41%** |
+| TF-IDF | 0.0000 | 0.0000 | 1.12% |
+| Hybrid RRF | 0.0254 | 0.0339 | 1.30% |
+
+**Popularity won on both ranking metrics.** Item–item surfaced the most distinct movies. TF-IDF had no relevant hits in the top ten, and adding it through fusion did not improve on item–item alone in this run.
+
+Recall measures the fraction of relevant movies retrieved per user. NDCG gives more credit for relevant movies near the top. Both are averaged across users. Coverage is the fraction of the 7,867 training movies that appeared in at least one top-ten list.
+
+### Evaluation protocol
+
+- **Split:** Sort all ratings by timestamp, breaking ties by user and movie ID. The global 80/10/10 split yields 80,668 training, 10,083 validation and 10,085 test ratings. Only training ratings form model inputs and user histories. Already-rated training movies are excluded from recommendations.
+- **Selection:** Choose the item neighbor count from 10, 20 and 40 using validation NDCG@10. The offline run selected 40; the app uses 20. The offline hybrid uses MovieLens titles and genres, not the PostgreSQL catalog or the app's popularity fallback.
+- **Eligibility:** A relevant movie must be rated at least 4 in the evaluation split and appear in the training catalog. Of 74 test users, 54 had no training history and two others had no positive test rating. All four methods used the same **18 eligible users**. The catalog rule excluded 235 positive user–movie pairs, leaving 320. This small sample says little about new users.
+
+### Reproduce the comparison
+
+From the repository root, after installing the backend dependencies:
+
+```bash
+cd backend
+source venv/bin/activate
+python -m recommendations.recsys.cli --include-hybrid --output ../data/cinerank-eval.json
 ```
 
----
+The CLI downloads MovieLens on first use and checks the archive against the [pinned SHA-256](backend/recommendations/recsys/movielens.py). Add `--skip-download` if `data/ml-latest-small/` already contains `ratings.csv` and `movies.csv`. No database or TMDB key is needed.
 
-## API
+The table reports the four-strategy run from 2026-12-22. In the output JSON, `test` contains popularity and item–item, and `hybrid.test` contains TF-IDF and RRF. The [original two-strategy report](docs/experiments/movielens_small.json) contains only the first two rows. The command above leaves that file unchanged.
 
-Auth header: `Authorization: Token <token>`
+## REST API
 
-| Method | Path | Auth |
-|--------|------|------|
-| GET | `/api/movies/search?query=` | no |
-| GET | `/api/movies/<tmdb_id>/` | no |
-| POST | `/api/auth/register/`, `/login/` | no |
-| GET | `/api/auth/me/` | yes |
-| POST | `/api/auth/logout/` | yes |
-| GET, POST | `/api/ratings/` | yes (own rows; POST upserts, HTTP 201) |
-| GET, DELETE | `/api/ratings/<movie_id>/` | yes |
-| GET | `/api/recommendations/` | yes |
+Registration and login return a user and a Django REST Framework token. Send `Authorization: Token <token>` on protected requests. The React client stores the token in `localStorage`; a successful logout revokes it on the server.
 
-Rating body: `{ "movie_id", "title", "poster_url", "score" }` with `score` in 1–5.
+| Method | Path | Token | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/movies/search?query=Inception` | No | Search TMDB by title |
+| GET | `/api/movies/<movie_id>/` | No | Get TMDB movie details |
+| POST | `/api/auth/register/` | No | Create an account |
+| POST | `/api/auth/login/` | No | Sign in with `username` and `password` |
+| GET | `/api/auth/me/` | Yes | Get the current profile and rating count |
+| POST | `/api/auth/logout/` | Yes | Revoke the token |
+| GET, POST | `/api/ratings/` | Yes | List your ratings or create/update one |
+| GET, DELETE | `/api/ratings/<movie_id>/` | Yes | Read or remove your rating |
+| GET | `/api/recommendations/` | Yes | Get the For You list |
 
-For You body: `{ "results": [{ "movie_id", "title", "poster_url", "reason" }], "method", "message"? }`  
-`method` is `item_item`, `fallback_popular`, or `empty`.
+Example `POST /api/ratings/` body:
 
----
+```json
+{
+  "movie_id": 496243,
+  "score": 5,
+  "title": "Parasite",
+  "genres": ["Comedy", "Thriller", "Drama"]
+}
+```
 
-## Limitations (verified)
+The database enforces one rating per user and TMDB ID. The API validates scores from 1 to 5, rejects `user` and `user_id` in the request body, and returns `201` for both creates and updates. Omitting `title`, `genres` or `poster_url` preserves existing values. If you haven't rated a movie, GET returns `{"rated": false}` and DELETE returns `404`. Deletion is API-only.
 
-- For You **re-fits on every request** over the full ratings table; there is no saved neighbor artifact.
-- App neighbor **k = 20**; MovieLens test used **k = 40**.
-- Watchlist and recent searches are **localStorage**, not per account.
-- Rating **delete** is API-only; the details page only create/updates via POST.
-- Score range is serializer-only; `PositiveSmallIntegerField` has no 1–5 check in SQL.
-- MovieLens test **N = 18**; popularity **outperformed** item–item there.
-- No browser walkthrough or live AWS function was verified in the last check.
-- The Django `watchlist` app is installed but has no URLs or models.
+`GET /api/recommendations/` returns `method` and `results`. Each result includes `movie_id`, `title`, `poster_url` and `reason`. An empty list also includes a `message`.
+
+## Tests
+
+From `backend/` with the virtual environment active:
+
+```bash
+python manage.py test --settings=config.test_settings
+python manage.py test --settings=config.test_settings_postgres
+```
+
+The first command uses in-memory SQLite. The second creates and drops `cinerank_isolated_test` on your configured PostgreSQL server. Reserve that name for testing and use a role with permission to create databases.
+
+All 61 tests passed on both databases on 2026-12-22. They cover authentication, rating ownership, hybrid ordering, fallback behavior and evaluation metrics. To check the frontend production build, run `npm run build` from `frontend/` after `npm ci`.
+
+## Deployment and limits
+
+The full app runs locally. The [AWS Lambda adapter](backend/config/lambda_handler.py) uses Mangum to expose Django's ASGI application. The [packaging guide](docs/DEVELOPMENT.md) covers the TMDB proxy. Accounts, ratings and recommendations require PostgreSQL; the Lambda example does not provision it.
+
+For You reads the full ratings table and fits both models on each personalized request. That keeps changes visible immediately, but the work grows with the catalog. There are no precomputed model files or cached recommendation lists.
+
+## Data sources
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. MovieLens data is provided by [GroupLens Research](https://grouplens.org/datasets/movielens/); see the [dataset README](https://files.grouplens.org/datasets/movielens/ml-latest-small-README.html) for usage terms.

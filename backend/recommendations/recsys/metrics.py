@@ -29,12 +29,7 @@ def ndcg_at_k(recommended: list[int], relevant: set[int], k: int = 10) -> float 
 
 
 def catalog_coverage(recommended_lists: list[list[int]], catalog: set[int], k: int = 10) -> float:
-    """Share of the train catalog that appears in at least one eligible user's top-k.
-
-    Coverage@10 = |union of recommended[:10] over eligible users| / |train catalog|.
-    Rankings shorter than 10 (item–item with few neighbors) still contribute
-    only the items they actually returned. Not a per-user metric.
-    """
+    """Fraction of the training catalog in at least one user's top k."""
     if not catalog:
         return 0.0
     produced = {item_id for ranking in recommended_lists for item_id in ranking[:k]}

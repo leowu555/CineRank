@@ -13,6 +13,17 @@ DEMO_MOVIES = [
     {'movie_id': 278, 'title': 'The Shawshank Redemption', 'poster_url': 'https://image.tmdb.org/t/p/w500/9cqNxx0GxF0bflZmeSMuL5twV7E.jpg'},
 ]
 
+DEMO_GENRES = {
+    27205: ['Action', 'Science Fiction', 'Adventure'],
+    155: ['Drama', 'Action', 'Crime', 'Thriller'],
+    157336: ['Adventure', 'Drama', 'Science Fiction'],
+    496243: ['Comedy', 'Thriller', 'Drama'],
+    680: ['Thriller', 'Crime'],
+    13: ['Comedy', 'Drama', 'Romance'],
+    550: ['Drama'],
+    278: ['Drama', 'Crime'],
+}
+
 # username -> list of (movie_id, score)
 USER_RATINGS = {
     'alice': [(27205, 5), (155, 5), (157336, 4), (550, 5), (278, 5)],
@@ -37,6 +48,7 @@ for username, ratings in USER_RATINGS.items():
             movie_id=movie_id,
             defaults={
                 'title': movie['title'],
+                'genres': DEMO_GENRES[movie_id],
                 'poster_url': movie['poster_url'],
                 'score': score,
             },

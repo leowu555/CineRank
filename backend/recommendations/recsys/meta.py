@@ -2,10 +2,11 @@ from recommendations.recsys.types import RatingEvent
 
 
 def item_meta(ratings: list[RatingEvent]) -> dict[int, tuple[str, str | None]]:
-    """Last observed title/poster per item (stable enough for display)."""
+    """Keep the latest nonempty value for each field, even across partial ratings."""
     meta: dict[int, tuple[str, str | None]] = {}
     for event in ratings:
-        meta[event.item_id] = (event.title, event.poster_url)
+        title, poster = meta.get(event.item_id, ('', None))
+        meta[event.item_id] = (event.title or title, event.poster_url or poster)
     return meta
 
 

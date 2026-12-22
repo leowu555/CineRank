@@ -18,14 +18,12 @@ def ratings_list_create(request):
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    # A score-only update must not erase metadata saved with a previous rating.
+    data = serializer.validated_data
     rating, _ = Rating.objects.update_or_create(
         user=request.user,
-        movie_id=serializer.validated_data['movie_id'],
-        defaults={
-            'title': serializer.validated_data.get('title', ''),
-            'poster_url': serializer.validated_data.get('poster_url'),
-            'score': serializer.validated_data['score'],
-        },
+        movie_id=data['movie_id'],
+        defaults={key: data[key] for key in ('title', 'genres', 'poster_url', 'score') if key in data},
     )
     return Response(RatingSerializer(rating).data, status=status.HTTP_201_CREATED)
 

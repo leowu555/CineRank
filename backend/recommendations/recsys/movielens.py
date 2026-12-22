@@ -12,7 +12,6 @@ from urllib.request import urlopen
 from recommendations.recsys.types import RatingEvent
 
 ML_SMALL_URL = 'https://files.grouplens.org/datasets/movielens/ml-latest-small.zip'
-# Recorded after a successful download of ml-latest-small.zip (GroupLens).
 ML_SMALL_SHA256 = '696d65a3dfceac7c45750ad32df2c259311949efec81f0f144fdfb91ebc9e436'
 DATASET_NAME = 'ml-latest-small'
 
@@ -37,8 +36,6 @@ def download_ml_small(dest_dir: Path, url: str = ML_SMALL_URL) -> Path:
         payload = response.read()
     digest = sha256_bytes(payload)
     if digest != ML_SMALL_SHA256:
-        # First download: caller may pass expected=None by writing the file then
-        # raising with the observed digest so we can pin it.
         zip_path.write_bytes(payload)
         raise DatasetChecksumError(
             f'Checksum mismatch for {url}: got {digest}, expected {ML_SMALL_SHA256}. '
